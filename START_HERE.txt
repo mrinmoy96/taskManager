@@ -1,0 +1,9 @@
+TASK MANAGER PROJECT
+
+1. Start MongoDB locally.
+2. Terminal 1: cd backend && npm install && cp .env.example .env && npm run dev
+3. Terminal 2: cd frontend && npm install && cp .env.example .env && npm start
+4. Open http://localhost:3000
+
+Read README.md for API details and deployment notes.
+The exact original Crio problem statement was not provided, so verify the assumed task fields and design against its PDF/screenshots before final submission.
