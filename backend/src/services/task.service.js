@@ -1,9 +1,6 @@
-const fs = require("fs/promises");
-const path = require("path");
 const Task = require("../models/task.model");
 const HttpError = require("../utils/httpError");
-
-const uploadDir = path.resolve(__dirname, "../../uploads");
+const { saveAttachment, deleteAttachment, openAttachment } = require("./attachment.service");
 
 async function getAllTasks() {
   return Task.find().sort({ createdAt: -1 });
@@ -17,8 +14,13 @@ async function getTaskById(id) {
 
 async function createTask(data, file) {
   const payload = { title: data.title, description: data.description, dueDate: data.dueDate || null };
-  if (file) payload.attachment = attachmentData(file);
-  return Task.create(payload);
+  if (file) payload.attachment = await saveAttachment(file);
+  try {
+    return await Task.create(payload);
+  } catch (error) {
+    if (payload.attachment) await deleteAttachment(payload.attachment.filename);
+    throw error;
+  }
 }
 
 async function updateTask(id, data, file) {
@@ -27,8 +29,16 @@ async function updateTask(id, data, file) {
   if (data.description !== undefined) task.description = data.description;
   if (data.dueDate !== undefined) task.dueDate = data.dueDate || null;
   if (file) {
-    await removeAttachment(task);
-    task.attachment = attachmentData(file);
+    const previousFilename = task.attachment && task.attachment.filename;
+    task.attachment = await saveAttachment(file);
+    try {
+      await task.save();
+    } catch (error) {
+      await deleteAttachment(task.attachment.filename);
+      throw error;
+    }
+    if (previousFilename) await deleteAttachment(previousFilename);
+    return task;
   }
   await task.save();
   return task;
@@ -44,7 +54,7 @@ async function updateTaskStatus(id, status) {
 
 async function deleteTask(id) {
   const task = await getTaskById(id);
-  await removeAttachment(task);
+  if (task.attachment && task.attachment.filename) await deleteAttachment(task.attachment.filename);
   await task.deleteOne();
   return { message: "Task deleted successfully." };
 }
@@ -52,21 +62,12 @@ async function deleteTask(id) {
 async function getAttachment(id) {
   const task = await getTaskById(id);
   if (!task.attachment || !task.attachment.filename) throw new HttpError(404, "This task has no attachment.");
-  const filePath = path.join(uploadDir, task.attachment.filename);
-  try { await fs.access(filePath); } catch { throw new HttpError(404, "Attachment file not found."); }
-  return { filePath, originalName: task.attachment.originalName || "attachment.pdf" };
-}
-
-function attachmentData(file) {
-  return { filename: file.filename, originalName: file.originalname, mimeType: file.mimetype, size: file.size };
-}
-
-async function removeAttachment(task) {
-  if (task.attachment && task.attachment.filename) {
-    try { await fs.unlink(path.join(uploadDir, task.attachment.filename)); } catch (err) {
-      if (err.code !== "ENOENT") throw err;
-    }
-  }
+  const attachment = await openAttachment(task.attachment.filename);
+  return {
+    ...attachment,
+    originalName: task.attachment.originalName || "attachment.pdf",
+    mimeType: task.attachment.mimeType || "application/pdf"
+  };
 }
 
 module.exports = { getAllTasks, getTaskById, createTask, updateTask, updateTaskStatus, deleteTask, getAttachment };

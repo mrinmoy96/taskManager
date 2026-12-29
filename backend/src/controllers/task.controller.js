@@ -34,7 +34,14 @@ const deleteTask = asyncHandler(async (req, res) => {
 
 const downloadAttachment = asyncHandler(async (req, res) => {
   const file = await taskService.getAttachment(req.params.id);
-  res.download(file.filePath, file.originalName);
+  res.type(file.mimeType);
+  res.attachment(file.originalName);
+  res.set("Content-Length", String(file.size));
+  file.stream.on("error", (error) => {
+    if (res.headersSent) res.destroy(error);
+    else res.status(500).end();
+  });
+  file.stream.pipe(res);
 });
 
 module.exports = { getTasks, getTask, createTask, updateTask, updateTaskStatus, deleteTask, downloadAttachment };
